@@ -82,20 +82,37 @@ def classify_sentiment(title: str) -> str:
     return label
 
 def get_news_data(ticker):
-    stock = finvizfinance(ticker)
-    news_df = stock.ticker_news()
-    #news_df["Title"] = news_df["Title"].astype(str).str.lower()
-    news_df["Title"] = news_df["Title"].astype(str).str.lower()
-    #classify the sentiment of the news title using LLM
-    news_df["Sentiment"] = news_df["Title"].apply(classify_sentiment)
-    #4. Normalize sentiment labels and drop NEUTRAL if you want
-    news_df["Sentiment"] = news_df["Sentiment"].str.upper()
-    news_df = news_df[news_df["Sentiment"] != "NEUTRAL"]
-# parse date and add dateonly
-    news_df["Date"] = pd.to_datetime(news_df["Date"])
-    news_df["DateOnly"] = news_df["Date"].dt.date
+    # Validate and normalize ticker
+    ticker = ticker.strip().upper()
     
-    return news_df
+    try:
+        stock = finvizfinance(ticker)
+        news_df = stock.ticker_news()
+        
+        if news_df.empty:
+            st.error(f"No news data found for ticker: {ticker}. Please check if the ticker symbol is correct.")
+            return None
+            
+        #news_df["Title"] = news_df["Title"].astype(str).str.lower()
+        news_df["Title"] = news_df["Title"].astype(str).str.lower()
+        #classify the sentiment of the news title using LLM
+        news_df["Sentiment"] = news_df["Title"].apply(classify_sentiment)
+        #4. Normalize sentiment labels and drop NEUTRAL if you want
+        news_df["Sentiment"] = news_df["Sentiment"].str.upper()
+        news_df = news_df[news_df["Sentiment"] != "NEUTRAL"]
+        # parse date and add dateonly
+        news_df["Date"] = pd.to_datetime(news_df["Date"])
+        news_df["DateOnly"] = news_df["Date"].dt.date
+        
+        return news_df
+        
+    except Exception as e:
+        error_msg = str(e)
+        if "404" in error_msg or "Not Found" in error_msg:
+            st.error(f"Ticker '{ticker}' not found. Please check the ticker symbol (e.g., 'AAPL' not 'APPL', 'MSFT', 'GOOGL').")
+        else:
+            st.error(f"Error fetching news data for {ticker}: {error_msg}")
+        return None
 
 def process_sentiment_data(news_df):
     grouped = news_df.groupby(['DateOnly', 'Sentiment']).size().unstack(fill_value=0)
@@ -246,8 +263,13 @@ if run_button:
     if not ticker.strip():
        st.error("Please enter a stock ticker")
     else:
+        ticker = ticker.strip().upper()
         st.write(f"Analyzing sentiment for {ticker}")
         news_df = get_news_data(ticker)
+        
+        if news_df is None or news_df.empty:
+            st.stop()  # Stop execution if no data was retrieved
+        
         st.write(news_df[["DateOnly", "Title", "Sentiment"]].head(20))
 
         result_df = process_sentiment_data(news_df)
